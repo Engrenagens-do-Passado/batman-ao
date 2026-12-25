@@ -45,6 +45,8 @@ namespace helen {
                                  Edition game = Edition::Origins243683);
         /** @brief Detach the callback target after all hooks have been removed. */
         ~OriginsCaptions();
+        /** @brief Apply a validated runtime style, repainting the current HUD cue before committing it. */
+        void ChangeStyle(const ArkhamCaptionStyle& style);
         /** @brief Return the original string unless this session can render the selected subtitle. */
         static const OriginsString* Select(const OriginsString* value, int channel) noexcept;
         /** @brief Draw the prepared panel over the game immediately before a D3D9 presentation. */

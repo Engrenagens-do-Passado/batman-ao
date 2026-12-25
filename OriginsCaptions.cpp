@@ -105,6 +105,18 @@ void helen::OriginsCaptions::AddLine(const std::wstring& key, const CaptionCue* 
     if (existing && cue && existing->CatalogEvent != cue->CatalogEvent) { existing->CatalogEvent.reset(); }
 }
 
+void helen::OriginsCaptions::ChangeStyle(const ArkhamCaptionStyle& style) {
+    std::lock_guard guard(Gate);
+    const auto previous = Presentation;
+    Presentation = style;
+    try {
+        if (Active && Width && Height) { Paint(*Active); }
+    } catch (...) {
+        Presentation = previous;
+        throw;
+    }
+}
+
 void helen::OriginsCaptions::Paint(const CaptionCue& cue) {
     const HRESULT status = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     if (FAILED(status) && status != RPC_E_CHANGED_MODE) { throw std::system_error(status, std::system_category()); }

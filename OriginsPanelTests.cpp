@@ -181,6 +181,14 @@ namespace {
                 if (pixels != Draw(device, 0xff777777, true)) {
                     throw std::runtime_error("City label changed an unambiguous translation");
                 }
+                session.ChangeStyle(helen::ArkhamCaptionStyle(4, 4, 1, 1));
+                if (Draw(device, 0xff777777, true) == pixels) {
+                    throw std::runtime_error("City active caption ignored live settings");
+                }
+                session.ChangeStyle(style);
+                if (Draw(device, 0xff777777, true) != pixels) {
+                    throw std::runtime_error("City live settings could not restore the active caption");
+                }
                 if (language == 2) { first = pixels; }
                 else if (pixels == first) { throw std::runtime_error("City translation unchanged"); }
                 Submit(device, channel, L"", false);
