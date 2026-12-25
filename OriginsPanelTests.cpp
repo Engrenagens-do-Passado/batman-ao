@@ -174,8 +174,19 @@ namespace {
         for (int language : {2, 1}) {
             helen::OriginsCaptions session(database, 2, language, style, Edition::City3718300);
             if (Draw(device) != 0) { throw std::runtime_error("Live mode rendered a preview"); }
+            if (!session.Preview() || Draw(device) == 0) { throw std::runtime_error("Missing requested example"); }
+            const helen::OriginsString silent{L"", 1, 1};
+            for (int channel : {1, 2}) {
+                if (helen::OriginsCaptions::Select(&silent, channel) != &silent || !Draw(device)) {
+                    throw std::runtime_error("Empty HUD interrupted preview");
+                }
+            }
+            Submit(device, 1, L"Invalid speaker: " + sample.Text, false);
+            Submit(device, 1, L"", false);
+            if (!session.Preview()) { throw std::runtime_error("Cannot reopen preview after clear"); }
             for (int channel : {1, 2}) {
                 Submit(device, channel, named, true);
+                if (session.Preview()) { throw std::runtime_error("Preview replaced real dialogue"); }
                 const auto pixels = Draw(device, 0xff777777, true);
                 Submit(device, channel, sample.Text, true);
                 if (pixels != Draw(device, 0xff777777, true)) {
@@ -194,6 +205,7 @@ namespace {
                 Submit(device, channel, L"", false);
                 Submit(device, channel, named, true);
                 Submit(device, channel, L"Invalid speaker: " + sample.Text, false);
+                if (session.Preview()) { throw std::runtime_error("Preview covered unmatched HUD text"); }
             }
         }
         std::cout << "PASS City both channels, EN/PT-BR, exact label, wrong label, initial silence and clear\n";

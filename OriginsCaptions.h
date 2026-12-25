@@ -29,6 +29,10 @@ namespace helen {
         std::wstring LastNative;
         /** @brief Device-independent rendered panel for the current size and line. */
         std::optional<CaptionFrame> Panel;
+        /** @brief A labeled local catalog sample is available only for a verified City translation. */
+        std::optional<CaptionCue> Example;
+        /** @brief Expiry deadline for the sample. A nonempty HUD line takes priority even before this deadline. */
+        std::optional<std::chrono::steady_clock::time_point> ExampleUntil;
         /** @brief Only legacy packs use the original viewport-relative 1/26 font height. */
         std::optional<ArkhamCaptionStyle> Presentation;
         /** @brief Last observed viewport width, zero until the D3D9 presentation path has run. */
@@ -47,6 +51,8 @@ namespace helen {
         ~OriginsCaptions();
         /** @brief Apply a validated runtime style, repainting the current HUD cue before committing it. */
         void ChangeStyle(const ArkhamCaptionStyle& style);
+        /** @brief Display a local example when the HUD is idle. Never replace active or unmatched dialogue. */
+        bool Preview();
         /** @brief Return the original string unless this session can render the selected subtitle. */
         static const OriginsString* Select(const OriginsString* value, int channel) noexcept;
         /** @brief Draw the prepared panel over the game immediately before a D3D9 presentation. */

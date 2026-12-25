@@ -71,6 +71,13 @@ void helen::OriginsCaptions::Index(const std::filesystem::path& file, const char
         if (translations->empty()) { throw std::runtime_error("Missing HUD translation"); }
     }
     const auto& destination = translations ? *translations : tracks;
+    if (city) {
+        const auto sample = destination.find(L"dialogue:Church_B1_Ch2.upk#4697");
+        if (sample != destination.end() && sample->second.size() == 1 && sample->second.front().Speaker) {
+            Example = sample->second.front();
+            Example->Text.insert(0, std::string_view(language) == "pt-BR" ? L"[PR\u00c9VIA] " : L"[PREVIEW] ");
+        }
+    }
     for (const auto& [id, cues] : tracks) {
         if (!id.starts_with(L"dialogue:")) { throw std::runtime_error("Unexpected Origins event"); }
         const auto found = destination.find(id);
@@ -111,10 +118,20 @@ void helen::OriginsCaptions::ChangeStyle(const ArkhamCaptionStyle& style) {
     Presentation = style;
     try {
         if (Active && Width && Height) { Paint(*Active); }
+        else if (ExampleUntil && Example) { Paint(*Example); }
     } catch (...) {
         Presentation = previous;
         throw;
     }
+}
+
+bool helen::OriginsCaptions::Preview() {
+    std::lock_guard guard(Gate);
+    if (!Example || Failed || !Width || !Height || Active || !LastNative.empty()) { return false; }
+    Paint(*Example);
+    Logf(L"[%ls] caption preview started", Tag());
+    ExampleUntil = std::chrono::steady_clock::now() + std::chrono::seconds(6);
+    return true;
 }
 
 void helen::OriginsCaptions::Paint(const CaptionCue& cue) {
@@ -147,6 +164,9 @@ const helen::OriginsString* helen::OriginsCaptions::Select(const OriginsString* 
             throw std::runtime_error("Unexpected Origins FString layout");
         }
         const std::wstring key = value->Count > 1 ? Normalize(std::wstring_view(value->Data, value->Count - 1)) : L"";
+        // City refreshes the empty HUD even at the title screen. Only speech supersedes a preview.
+        if (key.empty() && owner.ExampleUntil) { return value; }
+        owner.ExampleUntil.reset();
         const auto match = owner.Lines.find(key);
         if (match == owner.Lines.end() || !match->second || !owner.Width) {
             if (owner.Active || (!key.empty() && owner.LastNative != key)) {
@@ -179,6 +199,10 @@ void helen::OriginsCaptions::Present(IDirect3DDevice9& device) noexcept {
     std::lock_guard guard(owner.Gate);
     if (owner.Failed) { return; }
     try {
+        if (owner.ExampleUntil && std::chrono::steady_clock::now() >= *owner.ExampleUntil) {
+            owner.ExampleUntil.reset();
+            owner.Panel.reset();
+        }
         Microsoft::WRL::ComPtr<IDirect3DSurface9> back;
         D3DSURFACE_DESC desc{};
         if (FAILED(device.GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &back)) || FAILED(back->GetDesc(&desc))) {
@@ -189,6 +213,7 @@ void helen::OriginsCaptions::Present(IDirect3DDevice9& device) noexcept {
             owner.Height = desc.Height;
             Logf(L"[%ls] D3D9 viewport=%ux%u", owner.Tag(), desc.Width, desc.Height);
             if (owner.Active) { owner.Paint(*owner.Active); }
+            else if (owner.ExampleUntil && owner.Example) { owner.Paint(*owner.Example); }
         }
         if (!owner.Panel) { return; }
         const HRESULT result = D3d9CaptionPanel::Draw(device, *owner.Panel, desc.Width, desc.Height);
