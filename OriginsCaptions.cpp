@@ -102,6 +102,7 @@ void helen::OriginsCaptions::AddLine(const std::wstring& key, const CaptionCue* 
                existing->Speaker->Rgb != cue->Speaker->Rgb)) {
         existing->Speaker.reset();
     }
+    if (existing && cue && existing->CatalogEvent != cue->CatalogEvent) { existing->CatalogEvent.reset(); }
 }
 
 void helen::OriginsCaptions::Paint(const CaptionCue& cue) {
@@ -149,8 +150,8 @@ const helen::OriginsString* helen::OriginsCaptions::Select(const OriginsString* 
             owner.Paint(cue);
             owner.LastNative.clear();
             owner.Active = &cue;
-            Logf(L"[%ls] selected channel=%d length=%zu speaker=%ls", owner.Tag(), channel, key.size(),
-                 cue.Speaker ? cue.Speaker->Name.c_str() : L"(unknown)");
+            Logf(L"[%ls] selected channel=%d length=%zu speaker=%ls catalog=%ls", owner.Tag(), channel, key.size(),
+                 cue.Speaker ? cue.Speaker->Name.c_str() : L"(unknown)", cue.CatalogKey());
         }
         return &empty;
     } catch (const std::exception& error) {

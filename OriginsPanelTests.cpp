@@ -2,8 +2,14 @@
 #include "OriginsString.h"
 #include <HelenHook/Log.h>
 #include <wrl/client.h>
+#include <cstdint>
+#include <fstream>
 #include <iostream>
+#include <iterator>
+#include <map>
+#include <set>
 #include <stdexcept>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -45,12 +51,102 @@ namespace {
         const auto count = Draw(device);
         if (known) {
             if (!selected || selected->Count != 0 || count < 100 || value.Count != length) {
-                throw std::runtime_error("Known phrase failed to draw");
+                throw std::runtime_error("Known phrase failed to draw, lit pixels=" + std::to_string(count));
             }
         } else if (selected != &value || count != 0) {
             throw std::runtime_error("Unrecognized speaker lost native rendering");
         }
         return count;
+    }
+
+    /** @brief Mirror the four HUD separators without folding punctuation, case or other Unicode whitespace. */
+    std::wstring NormalizeCatalogInput(std::wstring_view text) {
+        std::wstring result;
+        bool gap = false;
+        for (wchar_t unit : text) {
+            if (unit == L' ' || unit == L'\r' || unit == L'\n' || unit == L'\t') {
+                gap = !result.empty();
+            } else {
+                if (gap) { result.push_back(L' '); }
+                gap = false;
+                result.push_back(unit);
+            }
+        }
+        return result;
+    }
+
+    /** @brief Encode the exact expected log suffix using the runtime logger's UTF-8 representation. */
+    std::string CatalogSuffix(std::wstring_view event) {
+        const int count = WideCharToMultiByte(CP_UTF8, 0, event.data(), static_cast<int>(event.size()),
+                                            nullptr, 0, nullptr, nullptr);
+        if (count <= 0) { throw std::runtime_error("Cannot encode expected catalog identity"); }
+        std::string encoded(static_cast<std::size_t>(count), '\0');
+        if (WideCharToMultiByte(CP_UTF8, 0, event.data(), static_cast<int>(event.size()),
+                                encoded.data(), count, nullptr, nullptr) != count) {
+            throw std::runtime_error("Cannot encode catalog identity suffix");
+        }
+        return " catalog=" + encoded + "\r\n";
+    }
+
+    /** @brief Check only the new selection log, clearing the prior active caption before each submission. */
+    void VerifyCatalogSubmission(IDirect3DDevice9& device, const std::wstring& input, std::wstring_view event) {
+        Submit(device, 1, L"", false);
+        const std::uintmax_t offset = std::filesystem::file_size(helen::GetLogPath());
+        // A collision may consist entirely of punctuation. Require visible ink without a sentence-size threshold.
+        const int length = static_cast<int>(input.size()) + 1;
+        const helen::OriginsString value{input.c_str(), length, length};
+        const auto* selected = helen::OriginsCaptions::Select(&value, 1);
+        if (!selected || selected->Count != 0 || value.Count != length || Draw(device) == 0) {
+            throw std::runtime_error("Catalog match did not replace native text with visible pixels");
+        }
+        std::ifstream stream(helen::GetLogPath(), std::ios::binary);
+        if (!stream) { throw std::runtime_error("Cannot read subtitle selection log"); }
+        stream.seekg(static_cast<std::streamoff>(offset));
+        const std::string appended((std::istreambuf_iterator<char>(stream)), std::istreambuf_iterator<char>());
+        if (appended.find(" selected channel=") == std::string::npos || !appended.ends_with(CatalogSuffix(event))) {
+            throw std::runtime_error("Subtitle selection logged an incorrect catalog identity");
+        }
+    }
+
+    /** @brief Exercise real unique and colliding event keys through the shared City/Origins selection path. */
+    void VerifyCatalogIdentity(IDirect3DDevice9& device, const wchar_t* database,
+                               helen::OriginsCaptions::Edition edition) {
+        const bool city = edition == helen::OriginsCaptions::Edition::City3718300;
+        const auto tracks = helen::CaptionCatalog::ReadTriggered(database,
+            city ? "batman-arkham-city" : "batman-arkham-origins",
+            city ? "steam-3718300" : "steam-243683", "en");
+        std::map<std::wstring, std::set<std::wstring>> events;
+        std::map<std::wstring, std::set<std::wstring>> destinations;
+        for (const auto& [id, cues] : tracks) {
+            for (const helen::CaptionCue& cue : cues) {
+                const std::wstring text = NormalizeCatalogInput(cue.Text);
+                std::vector<std::wstring> keys{text};
+                if (cue.Speaker) { keys.push_back(NormalizeCatalogInput(cue.Speaker->Name + L": " + text)); }
+                for (const std::wstring& key : keys) {
+                    events[key].insert(id);
+                    destinations[key].insert(text);
+                }
+            }
+        }
+        helen::OriginsCaptions session(database, 2, 2, std::nullopt, edition);
+        Draw(device);
+        bool checkedUnique = false;
+        bool checkedCollision = false;
+        for (const auto& [key, ids] : events) {
+            if (destinations.at(key).size() != 1 || key.size() > 120) { continue; }
+            if (!checkedUnique && ids.size() == 1) {
+                VerifyCatalogSubmission(device, key, *ids.begin());
+                checkedUnique = true;
+            } else if (!checkedCollision && ids.size() > 1) {
+                VerifyCatalogSubmission(device, key, L"ambiguous");
+                checkedCollision = true;
+            }
+            if (checkedUnique && checkedCollision) { break; }
+        }
+        if (!checkedUnique || !checkedCollision) {
+            throw std::runtime_error("Catalog fixture must contain a short unique and shared dialogue input");
+        }
+        std::cout << "PASS catalog identity: unique event and identical-text event collisions\n";
     }
 
     /** @brief Draw a real translated Blackgate line over gray so every opacity level is observable. */
@@ -198,11 +294,17 @@ int wmain(int argc, wchar_t** argv) {
             D3DCREATE_HARDWARE_VERTEXPROCESSING, &params, &device));
         Verify(*device.Get(), argv[1]);
         VerifyTranslation(*device.Get(), argv[1]);
-        if (argc == 3) { VerifyCity(*device.Get(), argv[2]); }
+        VerifyCatalogIdentity(*device.Get(), argv[1], helen::OriginsCaptions::Edition::Origins243683);
+        if (argc == 3) {
+            VerifyCity(*device.Get(), argv[2]);
+            VerifyCatalogIdentity(*device.Get(), argv[2], helen::OriginsCaptions::Edition::City3718300);
+        }
         device.Reset();
         DestroyWindow(window);
+        helen::Log(L"[test] Panel checks passed");
         return 0;
     } catch (const std::exception& error) {
+        helen::Logf(L"[test] Failure: %hs", error.what());
         std::cerr << error.what() << '\n';
         return 1;
     }
